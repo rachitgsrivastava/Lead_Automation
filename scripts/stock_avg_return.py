@@ -47,6 +47,22 @@ def load_tickers(path: Path) -> list[str]:
     return tickers
 
 
+def default_bankruptcy_tickers_path(tickers_csv: Path) -> Path:
+    return tickers_csv.parent / "bankruptcy_tickers.csv"
+
+
+def load_bankruptcy_tickers(path: Path) -> set[str]:
+    """Tickers that filed bankruptcy: all return fields are forced to -100%."""
+    if not path.is_file():
+        return set()
+    with path.open(newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    return {row["ticker"].strip().upper() for row in rows if row.get("ticker", "").strip()}
+
+
+BANKRUPTCY_NOTE = "declared bankruptcy; all returns set to -100%"
+
+
 def _fetch_chart_payload(ticker: str, period1: int, period2: int, retries: int = 3) -> dict:
     url = (
         "https://query1.finance.yahoo.com/v8/finance/chart/"
@@ -271,6 +287,12 @@ def run_avg_return_study(
     )
 
     tickers = load_tickers(tickers_csv)
+    bankruptcy_tickers = load_bankruptcy_tickers(default_bankruptcy_tickers_path(tickers_csv))
+    if bankruptcy_tickers:
+        print(
+            f"Bankruptcy tickers (−100% on all returns): {', '.join(sorted(bankruptcy_tickers))}",
+            file=sys.stderr,
+        )
     long_rows_base: list[dict[str, str | float]] = []
     long_rows_recent: list[dict[str, str | float]] = []
     by_ticker_base: dict[str, dict[date, float]] = {}
@@ -332,6 +354,14 @@ def run_avg_return_study(
             ret_10 = return_pct(avg_base, avg_recent_10)
             ret_last_close = return_pct(avg_base, last_close)  # type: ignore[arg-type]
 
+        if ticker.upper() in bankruptcy_tickers:
+            ret = DELISTED_RETURN_PCT
+            ret_10 = DELISTED_RETURN_PCT
+            ret_last_close = DELISTED_RETURN_PCT
+            no_longer_traded = True
+            if BANKRUPTCY_NOTE not in notes:
+                notes.append(BANKRUPTCY_NOTE)
+
         if series_base:
             by_ticker_base[ticker] = {d: c for d, c in series_base}
             for d, c in series_base:
@@ -356,7 +386,11 @@ def run_avg_return_study(
             }
         )
 
-        status = "DELISTED" if no_longer_traded else "ok"
+        status = (
+            "BANKRUPT"
+            if ticker.upper() in bankruptcy_tickers
+            else ("DELISTED" if no_longer_traded else "ok")
+        )
         print(
             f"{ticker}: {base_year} avg={avg_base!s}, recent avg={avg_recent!s}, "
             f"return={ret:.2f}% ({status})",
@@ -398,6 +432,8 @@ def run_avg_return_study(
         "range_recent_start": trading_dates_recent[0].isoformat(),
         "range_recent_end": trading_dates_recent[-1].isoformat(),
         "delisted_return_pct": DELISTED_RETURN_PCT,
+        "bankruptcy_tickers": sorted(bankruptcy_tickers),
+        "bankruptcy_return_pct": DELISTED_RETURN_PCT,
         "return_formula": f"(avg_recent - avg_{base_year}) / avg_{base_year} * 100",
         "return_last_close_formula": f"(last_close - avg_{base_year}) / avg_{base_year} * 100",
         "return_last_10td_formula": (

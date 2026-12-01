@@ -25,6 +25,8 @@ For every ticker in `energy_companies.csv`, the script:
 
    Tickers with **no recent trade data** are treated as no longer traded → **return −100%**.
 
+   Tickers listed in [`data/bankruptcy_tickers.csv`](data/bankruptcy_tickers.csv) (declared bankruptcy) always get **−100%** on `return_pct`, `return_last_10td_pct`, and `return_last_close_pct`, even if Yahoo still returns prices.
+
 Data comes from Yahoo Finance’s public chart API (stdlib only; no API key).
 
 ```bash
