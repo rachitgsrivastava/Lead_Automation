@@ -255,8 +255,9 @@ def run_avg_return_study(
     sleep: float = 0.35,
     calendar_ticker: str = CALENDAR_TICKER,
     write_legacy_closes_aliases: bool = False,
+    as_of: date | None = None,
 ) -> int:
-    as_of = datetime.now(timezone.utc).date()
+    as_of = as_of or datetime.now(timezone.utc).date()
     avg_base_col = f"avg_close_{base_year}_last_30td"
     period1_base, period2_base = year_unix_bounds(base_year)
     period1_recent, period2_recent = recent_unix_bounds()

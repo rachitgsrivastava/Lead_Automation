@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import date
 from pathlib import Path
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
@@ -29,6 +30,13 @@ def main() -> int:
     parser.add_argument("--out-dir", type=Path, default=ROOT / "data" / "stock_closes_dec2023")
     parser.add_argument("--sleep", type=float, default=0.35)
     parser.add_argument("--calendar-ticker", default="SPY")
+    parser.add_argument(
+        "--as-of",
+        type=date.fromisoformat,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Recent windows end on this SPY session (default: today UTC).",
+    )
     args = parser.parse_args()
     return run_avg_return_study(
         base_year=BASE_YEAR,
@@ -37,6 +45,7 @@ def main() -> int:
         sleep=args.sleep,
         calendar_ticker=args.calendar_ticker,
         write_legacy_closes_aliases=True,
+        as_of=args.as_of,
     )
 
 
