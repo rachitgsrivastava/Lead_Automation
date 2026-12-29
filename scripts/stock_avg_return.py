@@ -63,6 +63,34 @@ def load_bankruptcy_tickers(path: Path) -> set[str]:
 BANKRUPTCY_NOTE = "declared bankruptcy; all returns set to -100%"
 
 
+def base_avg_cache_path(tickers_csv: Path, base_year: int) -> Path:
+    return tickers_csv.parent / "base_avg_cache" / f"{base_year}.json"
+
+
+def load_base_avg_cache(tickers_csv: Path, base_year: int) -> dict[str, float]:
+    path = base_avg_cache_path(tickers_csv, base_year)
+    if not path.is_file():
+        return {}
+    with path.open(encoding="utf-8") as f:
+        raw = json.load(f)
+    out: dict[str, float] = {}
+    for key, val in raw.items():
+        if isinstance(val, dict) and "avg" in val:
+            out[key.upper()] = float(val["avg"])
+        else:
+            out[key.upper()] = float(val)
+    return out
+
+
+def save_base_avg_cache(tickers_csv: Path, base_year: int, cache: dict[str, float]) -> None:
+    path = base_avg_cache_path(tickers_csv, base_year)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {k: round(v, 6) for k, v in sorted(cache.items())}
+    with path.open("w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+        f.write("\n")
+
+
 def _fetch_chart_payload(ticker: str, period1: int, period2: int, retries: int = 3) -> dict:
     url = (
         "https://query1.finance.yahoo.com/v8/finance/chart/"
@@ -300,6 +328,7 @@ def run_avg_return_study(
     by_ticker_recent: dict[str, dict[date, float]] = {}
     returns_rows: list[dict[str, object]] = []
     errors: list[str] = []
+    base_avg_cache = load_base_avg_cache(tickers_csv, base_year)
 
     for i, ticker in enumerate(tickers):
         if i > 0 and sleep > 0:
@@ -333,6 +362,12 @@ def run_avg_return_study(
             notes.append(f"{base_year}: {err_base}")
         if err_recent:
             notes.append(f"recent: {err_recent}")
+
+        if avg_base is not None:
+            base_avg_cache[ticker.upper()] = avg_base
+        elif ticker.upper() in base_avg_cache:
+            avg_base = base_avg_cache[ticker.upper()]
+            notes.append(f"{base_year} base avg from cache (live fetch missing)")
 
         if no_longer_traded:
             ret = DELISTED_RETURN_PCT
@@ -397,8 +432,10 @@ def run_avg_return_study(
             f"return={ret:.2f}% ({status})",
             file=sys.stderr,
         )
-        if no_longer_traded or err_base:
+        if no_longer_traded or (err_base and avg_base is None):
             errors.append(f"{ticker}: {'; '.join(notes)}")
+
+    save_base_avg_cache(tickers_csv, base_year, base_avg_cache)
 
     long_rows_base.sort(key=lambda r: (r["date"], r["ticker"]))
     long_rows_recent.sort(key=lambda r: (r["date"], r["ticker"]))
